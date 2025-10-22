@@ -27,11 +27,14 @@ class NOCExecDriver(nocexec.ContextClient):
 
     def init_client(self):
         """Initialize client for protocol"""
-        self.cli = self._protocol(device=self._device,
-                                  login=self._login,
-                                  password=self._password,
-                                  port=self._port,
-                                  timeout=self._timeout)
+        """TODO: Implement this function"""
+        self.cli = self._protocol(
+            hostname=self._hostname,
+            login=self._login,
+            password=self._password,
+            port=self._port,
+            timeout=self._timeout
+        )
 
     def disconnect(self):
         """Close the connection if the client is initialized."""
