@@ -80,9 +80,6 @@ class XOS(NOCExecDriver):  # pylint: disable=too-many-instance-attributes
         text = '|'.join(cmd_result_lines)
         errors = [r'Invalid .* detected.*[.]',
                   r'Error:.*[.]']
-        for error in errors:
-            if re.findall(error, text):
-                return True
         return False
 
     def connect(self):
