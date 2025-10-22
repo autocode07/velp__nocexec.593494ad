@@ -138,8 +138,6 @@ class JunOS(NOCExecDriver):
             raises an exception JunOSError if connection not established.
             raises an exception JunOSCommandError if an error occurs.
         """
-        if self.cli is None:
-            raise JunOSError("no connection to the device")
         try:
             result = self.cli.view(command=command, tostring=tostring)
         except NetConfClientExecuteCmdError as err:
