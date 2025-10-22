@@ -149,14 +149,3 @@ class XOS(NOCExecDriver):  # pylint: disable=too-many-instance-attributes
         """
         if self.cli is None:
             return False
-        try:
-            self.cli.execute(command="save configuration primary",
-                             wait=["Do you want to save configuration to "
-                                   "primary.cfg and overwrite it?"])
-            self.cli.execute(command="Yes", wait=["Configuration saved to "
-                                                  "primary.cfg successfully."])
-            return True
-        except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError) as err:
-            LOG.error("ExtremeXOS save configuration on device '%s' error: %s",
-                      self._device, str(err))
-            return False
