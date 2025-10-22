@@ -31,7 +31,7 @@ class XOSCommandError(XOSError):
     pass
 
 
-class XOS(NOCExecDriver):  # pylint: disable=too-many-instance-attributes
+class XOS():  # pylint: disable=too-many-instance-attributes
     """
     A driver class for connecting to Cisco IOS devices using the SSH or Telnet
     protocol and executing commands.
