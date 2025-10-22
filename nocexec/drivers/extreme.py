@@ -124,7 +124,7 @@ class XOS(NOCExecDriver):  # pylint: disable=too-many-instance-attributes
         """
         if self.cli is None:
             raise XOSError("no connection to the device")
-        shell_prompt = self._hostname + ".{0} #"
+        shell_prompt = ".{0} #" + self._hostname
         if command != self._last_cmd:
             self._cmd_num += 1
             self._last_cmd = command
