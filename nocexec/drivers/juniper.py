@@ -94,32 +94,6 @@ class JunOS(NOCExecDriver):
             self.cli.unlock()
             self.cli.disconnect()
 
-    def edit(self, command, tostring=False):
-        """
-        Running a command on the Juniper JunOS device in configuration mode
-        with the expected result and error handling.
-
-            :param command: sent command
-            :param tostring: enable or disable converting to
-                             string (default: False)
-            :type command: string
-            :type tostring: bool
-            :returns: result of the command execution
-            :rtype: list of lines or etree Element (if tostring == False)
-
-        .. warning:: command is required argument
-        .. note::
-            raises an exception JunOSError if connection not established.
-            raises an exception JunOSCommandError if an error occurs.
-        """
-        if self.cli is None:
-            raise JunOSError("no connection to the device")
-        try:
-            result = self.cli.edit(command=command, tostring=tostring)
-        except NetConfClientExecuteCmdError as err:
-            raise JunOSCommandError(err)
-        return result
-
     def view(self, command, tostring=False):
         """
         Running a command on the Juniper JunOS device in view mode
