@@ -69,19 +69,10 @@ class JunOS(NOCExecDriver):
         .. note::
             raises an exception JunOSError if a connection error occurs.
         """
-        self.cli = self._protocol(device=self._device,
-                                  login=self._login,
-                                  password=self._password,
-                                  timeout=self._timeout,
-                                  exclusive=False,
-                                  device_params={'name': 'junos'})
         try:
-            self.cli.connect()
+            super(JunOS, self).connect()
         except NetConfClientError as err:
             raise JunOSError(err)
-        # only exclusive mode
-        if not self.cli.lock():
-            raise JunOSError("configuration lock error")
 
     def disconnect(self):
         """
