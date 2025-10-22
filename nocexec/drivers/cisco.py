@@ -29,7 +29,7 @@ class IOSCommandError(IOSError):
     pass
 
 
-class IOS(NOCExecDriver):  # pylint: disable=too-many-instance-attributes
+class IOS(NOCExecDriver):
     """
     A driver class for connecting to Cisco IOS devices using the SSH or Telnet
     protocol and executing commands.
@@ -55,7 +55,7 @@ class IOS(NOCExecDriver):  # pylint: disable=too-many-instance-attributes
     ...     for l in cli.view("show system mtu"):
     ...         print(l)
     ['', 'System MTU size is 1500 bytes', 'System Jumbo MTU size is 1500
-    bytes', 'System Alternate MTU size is 1500 bytes', 'Routing MTU size is
+    bytes', 'System Alternate MTU size is 1500 bytes', 'routing MTU size is
     1500 bytes']
 
     .. seealso:: :class:`nocexec.drivers.juniper.JunOS` and
@@ -66,151 +66,116 @@ class IOS(NOCExecDriver):  # pylint: disable=too-many-instance-attributes
 
     def __init__(self, *args, **kwargs):
         super(IOS, self).__init__(*args, **kwargs)
-        self._shell_prompt = "#"
-        self._config_prompt = r"\(config.*?\)#"
-        self._priv_mode = False
-        self._config_mode = False
+        self._in_config_mode = False
+        self._privileged_mode = False
 
     def _prepare_shell(self):
-        # disable clipaging, check permission level nad fill hostname
-        shell_ends = ['>', '#']
-        self.cli.connection.sendline("terminal length 0")
-        answ = self.cli.connection.expect(shell_ends)
-        self._hostname = self.cli.connection.before.splitlines()[-1]
-        self._shell_prompt = self._hostname + "#"
-        self._config_prompt = self._hostname + self._config_prompt
-        self._priv_mode = bool(answ)
+        try:
+            # Send initial commands to prepare the shell
+            self.client.execute_cmd("terminal length 0")
+            self.client.execute_cmd("terminal width 0")
+        except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError) as e:
+            LOG.warning("Failed to prepare shell: %s", str(e))
 
     def _enable_privileged(self):
-        try:
-            self.cli.execute("enable", wait=[self._hostname + "#"])
-            self._shell_prompt = self._hostname + "#"
-            self._priv_mode = True
-            return True
-        except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError):
-            return False
+        if not self._privileged_mode:
+            try:
+                result = self.client.execute_cmd("enable")
+                if "Password:" in result:
+                    # If enable password is required, send the same password
+                    self.client.execute_cmd(self.password)
+                self._privileged_mode = True
+            except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError) as e:
+                raise IOSError("Failed to enable privileged mode: %s" % str(e))
 
     def _disable_privileged(self):
-        try:
-            self.cli.execute("disable", wait=[self._hostname + ">"])
-            self._shell_prompt = self._hostname + ">"
-            self._priv_mode = False
-            return True
-        except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError):
-            return False
+        if self._privileged_mode:
+            try:
+                self.client.execute_cmd("disable")
+                self._privileged_mode = False
+            except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError) as e:
+                raise IOSError("Failed to disable privileged mode: %s" % str(e))
 
     def _enter_config(self):
-        if not self._priv_mode and not self._enable_privileged():
-            LOG.error("unregistered mode is used")
-            return False
-        if self._config_mode:
-            return True
-        try:
-            self.cli.execute("configure terminal",
-                             wait=[self._config_prompt])
-            self._config_mode = True
-            return True
-        except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError) as err:
-            LOG.error("enter config mode error: %s", str(err))
-            return False
+        if not self._in_config_mode:
+            self._enable_privileged()
+            try:
+                self.client.execute_cmd("configure terminal")
+                self._in_config_mode = True
+            except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError) as e:
+                raise IOSError("Failed to enter configuration mode: %s" % str(e))
 
     def _exit_config(self):
-        if not self._config_mode:
-            return True
-        try:
-            self.cli.execute("end", wait=[self._shell_prompt])
-            self._config_mode = False
-            return True
-        except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError) as err:
-            LOG.error("enter config mode error: %s", str(err))
-            return False
+        if self._in_config_mode:
+            try:
+                self.client.execute_cmd("exit")
+                self._in_config_mode = False
+            except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError) as e:
+                raise IOSError("Failed to exit configuration mode: %s" % str(e))
 
     def connect(self):
-        """
-        Connection to the device via the specified protocol.
-
-        .. note::
-            raises an exception IOSError if a connection error occurs.
-        """
-        super(IOS, self).init_client()
         try:
-            self.cli.connect()
-        except (SSHClientError, TelnetClientError) as err:
-            raise IOSError(err)
-        self._prepare_shell()
+            super(IOS, self).connect()
+            self._prepare_shell()
+        except (SSHClientError, TelnetClientError) as e:
+            raise IOSError("Connection failed: %s" % str(e))
 
     def edit(self, command):
-        """
-        Running a command on the Cisco IOS device in configuration mode with
-        the expected result and error handling. Before executing the command,
-        the access level is checked and the configuration mode is enabled.
-
-            :param command: sent command
-            :type command: string
-            :returns: list of lines with the result of the command execution
-            :rtype: list of lines
-
-        .. warning:: command is required argument
-        .. note::
-            raises an exception IOSError if connection not established.
-            raises an exception IOSCommandError if an error occurs.
-        """
-        if self.cli is None:
-            raise IOSError("no connection to the device")
-        if not self._enter_config():
-            raise IOSCommandError("can not enter configuration mode")
+        if not self.client:
+            raise IOSError("Connection not established")
+        
+        self._enter_config()
+        
         try:
-            result = self.cli.execute(
-                command=command, wait=[self._config_prompt])
-        except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError) as err:
-            raise IOSCommandError(err)
-        return result
+            result = self.client.execute_cmd(command)
+            # Check for common IOS error indicators
+            lines = result.split('\n')
+            for line in lines:
+                line = line.strip()
+                if line.startswith('%') and ('Invalid' in line or 'Error' in line or 'Unknown' in line):
+                    raise IOSCommandError("Command error: %s" % line)
+            
+            return [line.strip() for line in lines if line.strip()]
+            
+        except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError) as e:
+            raise IOSCommandError("Command execution failed: %s" % str(e))
 
     def view(self, command):
-        """
-        Running a command on the Cisco IOS device in view mode with
-        the expected result and error handling. Before executing the command,
-        the configuration mode is disabled.
-
-            :param command: sent command
-            :type command: string
-            :returns: list of lines with the result of the command execution
-            :rtype: list of lines
-
-        .. warning:: command is required argument
-        .. note::
-            raises an exception IOSError if connection not established.
-            raises an exception IOSCommandError if an error occurs.
-        """
-        if self.cli is None:
-            raise IOSError("no connection to the device")
-        if not self._exit_config():
-            raise IOSCommandError("can not exit the configuration mode")
+        if not self.client:
+            raise IOSError("Connection not established")
+        
+        self._exit_config()
+        
         try:
-            result = self.cli.execute(
-                command=command, wait=[self._shell_prompt])
-        except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError) as err:
-            raise IOSCommandError(err)
-        return result
+            result = self.client.execute_cmd(command)
+            # Check for common IOS error indicators
+            lines = result.split('\n')
+            for line in lines:
+                line = line.strip()
+                if line.startswith('%') and ('Invalid' in line or 'Error' in line or 'Unknown' in line):
+                    raise IOSCommandError("Command error: %s" % line)
+            
+            return [line.strip() for line in lines if line.strip()]
+            
+        except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError) as e:
+            raise IOSCommandError("Command execution failed: %s" % str(e))
 
     def save(self):
-        """
-        Saving the configuration on the device
-
-            :returns: True if configuration saved, False if not
-            :rtype: bool
-
-        .. note::
-            not raises exceptions.
-        """
-        if self.cli is None:
-            return False
-        if not self._exit_config():
-            return False
         try:
-            self.cli.execute(command="write memory", wait=[r"\[OK\]"])
+            if not self.client:
+                return False
+            
+            self._exit_config()
+            self._enable_privileged()
+            
+            result = self.client.execute_cmd("copy running-config startup-config")
+            
+            # Handle confirmation prompt if present
+            if "Destination filename" in result or "[startup-config]?" in result:
+                self.client.execute_cmd("")  # Press enter to confirm
+            
             return True
-        except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError) as err:
-            LOG.error("CiscoIOS save configuration on device '%s' error: %s",
-                      self._device, str(err))
+            
+        except Exception as e:
+            LOG.error("Failed to save configuration: %s", str(e))
             return False
