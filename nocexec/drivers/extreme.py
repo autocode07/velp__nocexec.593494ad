@@ -123,19 +123,39 @@ class XOS(NOCExecDriver):  # pylint: disable=too-many-instance-attributes
             raises an exception XOSCommandError if an error occurs.
         """
         if self.cli is None:
-            raise XOSError("no connection to the device")
-        shell_prompt = self._hostname + ".{0} #"
-        if command != self._last_cmd:
+            raise XOSError("Connection not established")
+    
+        try:
+            # Execute the command and wait for the prompt
+            result = self.cli.execute(command=command, 
+                                    wait=['.{0} #'.format(self._cmd_num)])
+        
+            # Split the result into lines
+            lines = result.splitlines()
+        
+            # Remove the command echo and prompt lines
+            # The first line is usually the command echo, last line is the prompt
+            if len(lines) > 0:
+                # Remove command echo (first line) if it matches the command
+                if lines and lines[0].strip() == command.strip():
+                    lines = lines[1:]
+            
+                # Remove the prompt line (last line) if it contains the hostname and #
+                if lines and self._hostname in lines[-1] and '#' in lines[-1]:
+                    lines = lines[:-1]
+        
+            # Check for errors in the command output
+            if self._is_error(lines):
+                raise XOSCommandError("Command execution failed: {}".format(command))
+        
+            # Increment command number for next command
             self._cmd_num += 1
             self._last_cmd = command
-        try:
-            result = self.cli.execute(
-                command=command, wait=[shell_prompt.format(self._cmd_num)])
-            if self._is_error(result):
-                raise XOSCommandError('\n'.join(result))
+        
+            return lines
+        
         except (SSHClientExecuteCmdError, TelnetClientExecuteCmdError) as err:
-            raise XOSCommandError(err)
-        return result
+            raise XOSError("Command execution error: {}".format(str(err)))
 
     def save(self):
         """
